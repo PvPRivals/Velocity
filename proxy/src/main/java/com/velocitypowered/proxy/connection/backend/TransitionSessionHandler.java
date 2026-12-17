@@ -106,8 +106,11 @@ public class TransitionSessionHandler implements MinecraftSessionHandler {
     // Reset Tablist header and footer to prevent desync
     player.clearPlayerListHeaderAndFooter();
 
-    // Override online mode
-    packet.setOnlineMode(player.isOnlineMode());
+    // Tell the client whether the proxy authenticates players, as vanilla does, rather than whether
+    // this player went through Mojang: plugins only force offline mode for players whose profile
+    // they vouch for, such as players handed over from another proxy, and 26.2+ clients hide the
+    // tab list heads and skip their chat signing keys on servers in offline mode.
+    packet.setOnlineMode(server.getConfiguration().isOnlineMode());
 
     // The goods are in hand! We got JoinGame. Let's transition completely to the new state.
     smc.setAutoReading(false);
