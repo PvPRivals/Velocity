@@ -58,6 +58,20 @@ public class EncryptionRequestPacket implements MinecraftPacket {
     this.publicKey = publicKey.clone();
   }
 
+  public boolean shouldAuthenticate() {
+    return shouldAuthenticate;
+  }
+
+  /**
+   * Sets whether the client must join the server through Mojang's session server before it
+   * answers. 1.20.5+ clients skip that when told not to; older clients always join.
+   *
+   * @param shouldAuthenticate whether the client must authenticate
+   */
+  public void setShouldAuthenticate(boolean shouldAuthenticate) {
+    this.shouldAuthenticate = shouldAuthenticate;
+  }
+
   public byte[] getVerifyToken() {
     return verifyToken.clone();
   }
@@ -72,6 +86,7 @@ public class EncryptionRequestPacket implements MinecraftPacket {
         + "publicKey=" + Arrays.toString(publicKey)
         + ", verifyToken=" + Arrays.toString(verifyToken)
         + ", salt=" + salt
+        + ", shouldAuthenticate=" + shouldAuthenticate
         + '}';
   }
 
