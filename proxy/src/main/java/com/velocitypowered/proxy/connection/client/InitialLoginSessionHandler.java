@@ -92,6 +92,9 @@ public class InitialLoginSessionHandler implements MinecraftSessionHandler {
   private @Nullable SessionKeys pendingSessionKeys;
   private @Nullable AuthSessionHandler pendingAuthSessionHandler;
   private final boolean forceKeyAuthentication;
+  // Whether the encryption request asked the client to join through Mojang, else the connection
+  // is only encrypted and the player logs in offline
+  private boolean authenticate = true;
 
   InitialLoginSessionHandler(VelocityServer server, MinecraftConnection mcConnection,
                              LoginInboundConnection inbound) {
@@ -157,10 +160,17 @@ public class InitialLoginSessionHandler implements MinecraftSessionHandler {
         }
 
         mcConnection.eventLoop().execute(() -> {
-          if (!result.isForceOfflineMode()
-              && (server.getConfiguration().isOnlineMode() || result.isOnlineModeAllowed())) {
+          this.authenticate = !result.isForceOfflineMode()
+              && (server.getConfiguration().isOnlineMode() || result.isOnlineModeAllowed());
+          // A plugin that forces offline mode on an online proxy vouches for the player itself,
+          // such as for a player handed over from another proxy. 1.20.5+ clients can still
+          // encrypt their connection without joining through Mojang.
+          boolean encryptOnly = !authenticate && result.isForceOfflineMode()
+              && mcConnection.getProtocolVersion().noLessThan(ProtocolVersion.MINECRAFT_1_20_5);
+          if (authenticate || encryptOnly) {
             // Request encryption.
             EncryptionRequestPacket request = generateEncryptionRequest();
+            request.setShouldAuthenticate(authenticate);
             if (mcConnection.getProtocolVersion().lessThan(ProtocolVersion.MINECRAFT_26_4)) {
               this.verify = Arrays.copyOf(request.getVerifyToken(), 4);
             }
@@ -204,6 +214,13 @@ public class InitialLoginSessionHandler implements MinecraftSessionHandler {
         serverId = handleRsaEncryptionResponse(packet);
       }
 
+      if (!authenticate) {
+        // The client did not join through Mojang, the player logs in offline
+        startSession(new AuthSessionHandler(server, inbound,
+            GameProfile.forOfflinePlayer(login.getUsername()), false, null));
+        return true;
+      }
+
       String playerIp = ((InetSocketAddress) mcConnection.getRemoteAddress()).getHostString();
       String url = String.format(MOJANG_HASJOINED_URL,
           urlFormParameterEscaper().escape(login.getUsername()), serverId);
@@ -245,16 +262,7 @@ public class InitialLoginSessionHandler implements MinecraftSessionHandler {
                 }
               }
               // All went well, initialize the session.
-              final AuthSessionHandler authSessionHandler =
-                  new AuthSessionHandler(server, inbound, profile, true, serverId);
-              if (pendingSessionKeys != null) {
-                // 26.4+: ask the client to switch encryption on and wait for its confirmation.
-                pendingAuthSessionHandler = authSessionHandler;
-                currentState = LoginState.APPLY_OPTIONS_SENT;
-                mcConnection.write(new ClientboundApplyOptionsPacket(ConnectionOptions.ENCRYPTION));
-              } else {
-                mcConnection.setActiveSessionHandler(StateRegistry.LOGIN, authSessionHandler);
-              }
+              startSession(new AuthSessionHandler(server, inbound, profile, true, serverId));
             } else if (response.statusCode() == 204) {
               // Apparently an offline-mode user logged onto this online-mode proxy.
               inbound.disconnect(
@@ -302,6 +310,18 @@ public class InitialLoginSessionHandler implements MinecraftSessionHandler {
     return true;
   }
 
+  // Continues the login over the encrypted connection, once a 26.4+ client switched encryption on
+  private void startSession(AuthSessionHandler authSessionHandler) {
+    if (pendingSessionKeys != null) {
+      // 26.4+: ask the client to switch encryption on and wait for its confirmation.
+      pendingAuthSessionHandler = authSessionHandler;
+      currentState = LoginState.APPLY_OPTIONS_SENT;
+      mcConnection.write(new ClientboundApplyOptionsPacket(ConnectionOptions.ENCRYPTION));
+    } else {
+      mcConnection.setActiveSessionHandler(StateRegistry.LOGIN, authSessionHandler);
+    }
+  }
+
   private String handleRsaEncryptionResponse(EncryptionResponsePacket packet)
       throws GeneralSecurityException {
     if (verify.length == 0) {
@@ -342,7 +362,7 @@ public class InitialLoginSessionHandler implements MinecraftSessionHandler {
 
     SessionKeys keys = SessionKeyExchange.deriveServerSide(keyPair, KEY_EXCHANGE_SERVER_ID,
         SessionKeyExchange.parsePublicKey(packet.getPublicKey()), login.getUsername(),
-        mcConnection.getProtocolVersion().getProtocol(), keyExchangeSalt, true);
+        mcConnection.getProtocolVersion().getProtocol(), keyExchangeSalt, authenticate);
     if (!MessageDigest.isEqual(keys.integrityDigest(), packet.getSignature())) {
       throw new IllegalStateException("Invalid key exchange signature.");
     }

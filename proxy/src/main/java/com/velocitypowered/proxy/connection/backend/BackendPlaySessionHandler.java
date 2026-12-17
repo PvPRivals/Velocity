@@ -168,7 +168,8 @@ public class BackendPlaySessionHandler implements MinecraftSessionHandler {
   @Override
   public boolean handle(JoinGamePacket packet) {
     // We receive this if the connection is reconfigured
-    packet.setOnlineMode(serverConn.getPlayer().isOnlineMode());
+    // Whether the proxy authenticates players, see TransitionSessionHandler
+    packet.setOnlineMode(server.getConfiguration().isOnlineMode());
     return false; // forward
   }
 

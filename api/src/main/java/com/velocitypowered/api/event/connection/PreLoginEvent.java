@@ -175,6 +175,8 @@ public final class PreLoginEvent implements ResultedEvent<PreLoginEvent.PreLogin
     /**
      * Returns a result indicating the connection will be allowed through the proxy, but the
      * connection will be forced to use offline mode even when the proxy is running in online mode.
+     * The proxy still encrypts the connection of a 1.20.5+ client, which it asks not to
+     * authenticate with Mojang.
      *
      * @return the result
      */
