@@ -20,79 +20,85 @@ package com.velocitypowered.proxy.protocol.netty;
 import com.velocitypowered.proxy.protocol.ProtocolUtils;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
-import io.netty.handler.codec.MessageToByteEncoder;
+import io.netty.handler.codec.MessageToMessageEncoder;
 import io.papermc.crumple.Crumple;
 import io.papermc.crumple.CrumpleBuffers;
-import io.papermc.crumple.compression.CrumpleCompressor;
+import java.util.List;
 import java.util.zip.DataFormatException;
 
 /**
- * Handler for compressing Minecraft packets using {@link CrumpleCompressor}.
+ * Handler for compressing Minecraft packets and prepending their length.
+ *
+ * <p>Compression uses the event loop's shared {@link CompressionContext}: the packet is
+ * compressed into a reusable scratch buffer and then copied into a buffer of exactly the right
+ * size, so a large packet doesn't need a buffer as big as its uncompressed size.
  */
-public class MinecraftCompressorAndLengthEncoder extends MessageToByteEncoder<ByteBuf> {
+public class MinecraftCompressorAndLengthEncoder extends MessageToMessageEncoder<ByteBuf> {
 
   private int threshold;
-  private final CrumpleCompressor compressor;
+  private final int level;
 
-  public MinecraftCompressorAndLengthEncoder(int threshold, CrumpleCompressor compressor) {
+  /**
+   * Creates a new encoder.
+   *
+   * @param threshold the compression threshold
+   * @param level the compression level
+   */
+  public MinecraftCompressorAndLengthEncoder(int threshold, int level) {
     this.threshold = threshold;
-    this.compressor = compressor;
+    this.level = level;
   }
 
   @Override
-  protected void encode(ChannelHandlerContext ctx, ByteBuf msg, ByteBuf out) throws Exception {
-    int uncompressed = msg.readableBytes();
-    if (uncompressed < threshold) {
-      // Under the threshold, there is nothing to do.
-      ProtocolUtils.writeVarInt(out, uncompressed + 1);
-      out.writeByte(0);
-      out.writeBytes(msg);
-    } else {
-      handleCompressed(ctx, msg, out);
-    }
-  }
-
-  private void handleCompressed(ChannelHandlerContext ctx, ByteBuf msg, ByteBuf out)
-      throws DataFormatException {
-    int uncompressed = msg.readableBytes();
-
-    out.writeMedium(0); // Reserve the packet length
-    ProtocolUtils.writeVarInt(out, uncompressed);
-    ByteBuf compatibleIn = CrumpleBuffers.ensureCompatible(ctx.alloc(), compressor, msg);
-
-    int startCompressed = out.writerIndex();
-    try {
-      compressor.deflate(compatibleIn, out);
-    } finally {
-      compatibleIn.release();
-    }
-    int compressedLength = out.writerIndex() - startCompressed;
-    if (compressedLength >= 1 << 21) {
-      throw new DataFormatException("The server sent a very large (over 2MiB compressed) packet.");
-    }
-
-    int packetLength = out.readableBytes() - 3;
-    out.setMedium(0, ProtocolUtils.encode21BitVarInt(packetLength)); // Rewrite packet length
-  }
-
-  @Override
-  protected ByteBuf allocateBuffer(ChannelHandlerContext ctx, ByteBuf msg, boolean preferDirect)
+  protected void encode(ChannelHandlerContext ctx, ByteBuf msg, List<Object> out)
       throws Exception {
     int uncompressed = msg.readableBytes();
     if (uncompressed < threshold) {
-      int finalBufferSize = uncompressed + 1;
-      finalBufferSize += ProtocolUtils.varIntBytes(finalBufferSize);
-      return CrumpleBuffers.preferredBuffer(ctx.alloc(), Crumple.cipher(), finalBufferSize);
+      // Under the threshold, there is nothing to do.
+      int packetLength = uncompressed + 1;
+      checkPacketLength(packetLength);
+      ByteBuf buf = CrumpleBuffers.preferredBuffer(ctx.alloc(), Crumple.cipher(),
+          ProtocolUtils.varIntBytes(packetLength) + packetLength);
+      ProtocolUtils.writeVarInt(buf, packetLength);
+      buf.writeByte(0);
+      buf.writeBytes(msg);
+      out.add(buf);
+    } else {
+      out.add(handleCompressed(ctx, msg));
     }
-
-    // (maximum data length after compression) + packet length varint + uncompressed data varint
-    int initialBufferSize = (uncompressed - 1) + 3 + ProtocolUtils.varIntBytes(uncompressed);
-    return CrumpleBuffers.preferredBuffer(ctx.alloc(), compressor, initialBufferSize);
   }
 
-  @Override
-  public void handlerRemoved(ChannelHandlerContext ctx) throws Exception {
-    compressor.close();
+  private ByteBuf handleCompressed(ChannelHandlerContext ctx, ByteBuf msg)
+      throws DataFormatException {
+    int uncompressed = msg.readableBytes();
+    CompressionContext context = CompressionContext.current();
+
+    ByteBuf compatibleIn = CrumpleBuffers.ensureCompatible(ctx.alloc(), Crumple.compress(), msg);
+    ByteBuf compressed;
+    try {
+      compressed = context.deflate(ctx.alloc(), level, compatibleIn);
+    } finally {
+      compatibleIn.release();
+    }
+
+    // The compressed data is only valid until the next deflate() on this thread, so copy it out
+    // before doing anything else.
+    int packetLength = ProtocolUtils.varIntBytes(uncompressed) + compressed.readableBytes();
+    checkPacketLength(packetLength);
+    ByteBuf buf = CrumpleBuffers.preferredBuffer(ctx.alloc(), Crumple.cipher(),
+        ProtocolUtils.varIntBytes(packetLength) + packetLength);
+    ProtocolUtils.writeVarInt(buf, packetLength);
+    ProtocolUtils.writeVarInt(buf, uncompressed);
+    buf.writeBytes(compressed);
+    return buf;
+  }
+
+  private static void checkPacketLength(int packetLength) throws DataFormatException {
+    // The length is sent as a VarInt of at most 3 bytes, which clients and servers enforce.
+    if (packetLength > CompressionContext.MAX_PACKET_LENGTH) {
+      throw new DataFormatException("Packet is too large: " + packetLength + " bytes, the"
+          + " maximum is " + CompressionContext.MAX_PACKET_LENGTH);
+    }
   }
 
   public void setThreshold(int threshold) {

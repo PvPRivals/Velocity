@@ -65,7 +65,6 @@ import io.netty.handler.codec.haproxy.HAProxyMessage;
 import io.netty.handler.timeout.ReadTimeoutException;
 import io.netty.util.ReferenceCountUtil;
 import io.papermc.crumple.Crumple;
-import io.papermc.crumple.compression.CrumpleCompressor;
 import io.papermc.crumple.encryption.CrumpleCipher;
 import io.papermc.crumple.encryption.CrumpleCipherFactory;
 import java.net.InetSocketAddress;
@@ -678,11 +677,10 @@ public class MinecraftConnection extends ChannelInboundHandlerAdapter {
         encoder.setThreshold(threshold);
       } else {
         int level = server.getConfiguration().getCompressionLevel();
-        CrumpleCompressor compressor = Crumple.compress().factory().create(level);
         final MinecraftDecoder minecraftDecoder = (MinecraftDecoder) channel.pipeline().get(MINECRAFT_DECODER);
 
-        encoder = new MinecraftCompressorAndLengthEncoder(threshold, compressor);
-        decoder = new MinecraftCompressDecoder(threshold, compressor, minecraftDecoder.getDirection());
+        encoder = new MinecraftCompressorAndLengthEncoder(threshold, level);
+        decoder = new MinecraftCompressDecoder(threshold, level, minecraftDecoder.getDirection());
 
         channel.pipeline().remove(FRAME_ENCODER);
         channel.pipeline().addBefore(MINECRAFT_DECODER, COMPRESSION_DECODER, decoder);
