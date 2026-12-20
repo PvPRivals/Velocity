@@ -25,13 +25,14 @@ import com.velocitypowered.proxy.util.except.QuietDecoderException;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.MessageToMessageDecoder;
+import io.papermc.crumple.Crumple;
 import io.papermc.crumple.CrumpleBuffers;
-import io.papermc.crumple.compression.CrumpleCompressor;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Handler for decompressing Minecraft packets using {@link CrumpleCompressor}.
+ * Handler for decompressing Minecraft packets using the event loop's shared
+ * {@link CompressionContext}.
  */
 public class MinecraftCompressDecoder extends MessageToMessageDecoder<ByteBuf> {
 
@@ -49,7 +50,7 @@ public class MinecraftCompressDecoder extends MessageToMessageDecoder<ByteBuf> {
   private final ProtocolUtils.Direction direction;
 
   private int threshold;
-  private final CrumpleCompressor compressor;
+  private final int level;
   @Nullable
   private PacketLimiter packetLimiter;
 
@@ -57,12 +58,12 @@ public class MinecraftCompressDecoder extends MessageToMessageDecoder<ByteBuf> {
    * Creates a new {@code MinecraftCompressDecoder} with the specified compression {@code threshold}.
    *
    * @param threshold the threshold for compression. Packets with uncompressed size below this threshold will not be compressed.
-   * @param compressor the compressor instance to use
+   * @param level the compression level of the shared compressor to use
    * @param direction the direction of the packets being decoded
    */
-  public MinecraftCompressDecoder(int threshold, CrumpleCompressor compressor, ProtocolUtils.Direction direction) {
+  public MinecraftCompressDecoder(int threshold, int level, ProtocolUtils.Direction direction) {
     this.threshold = threshold;
-    this.compressor = compressor;
+    this.level = level;
     this.direction = direction;
   }
 
@@ -95,28 +96,29 @@ public class MinecraftCompressDecoder extends MessageToMessageDecoder<ByteBuf> {
               "Uncompressed size %s exceeds hard threshold of %s", claimedUncompressedSize,
               SERVERBOUND_UNCOMPRESSED_CAP);
     }
-    ByteBuf compatibleIn = CrumpleBuffers.ensureCompatible(ctx.alloc(), compressor, in);
-    ByteBuf uncompressed = CrumpleBuffers.preferredBuffer(ctx.alloc(), compressor, claimedUncompressedSize);
+    if (packetLimiter != null && !packetLimiter.account(claimedUncompressedSize)) {
+      throw new QuietDecoderException("Rate limit exceeded while processing packets for %s"
+          .formatted(ctx.channel().remoteAddress()));
+    }
+
+    ByteBuf compatibleIn = CrumpleBuffers.ensureCompatible(ctx.alloc(), Crumple.compress(), in);
     try {
-      compressor.inflate(compatibleIn, uncompressed, claimedUncompressedSize);
-      checkFrame(uncompressed.writerIndex() == claimedUncompressedSize,
-              "Decompressed size %s does not match claimed uncompressed size %s", uncompressed.writerIndex(), claimedUncompressedSize);
-      if (packetLimiter != null && !packetLimiter.account(claimedUncompressedSize)) {
-        throw new QuietDecoderException("Rate limit exceeded while processing packets for %s"
-            .formatted(ctx.channel().remoteAddress()));
+      ByteBuf uncompressed = CrumpleBuffers.preferredBuffer(ctx.alloc(), Crumple.compress(), claimedUncompressedSize);
+      boolean success = false;
+      try {
+        CompressionContext.current().inflate(level, compatibleIn, uncompressed, claimedUncompressedSize);
+        checkFrame(uncompressed.writerIndex() == claimedUncompressedSize,
+                "Decompressed size %s does not match claimed uncompressed size %s", uncompressed.writerIndex(), claimedUncompressedSize);
+        out.add(uncompressed);
+        success = true;
+      } finally {
+        if (!success) {
+          uncompressed.release();
+        }
       }
-      out.add(uncompressed);
-    } catch (Exception e) {
-      uncompressed.release();
-      throw e;
     } finally {
       compatibleIn.release();
     }
-  }
-
-  @Override
-  public void handlerRemoved(ChannelHandlerContext ctx) throws Exception {
-    compressor.close();
   }
 
   public void setThreshold(int threshold) {
