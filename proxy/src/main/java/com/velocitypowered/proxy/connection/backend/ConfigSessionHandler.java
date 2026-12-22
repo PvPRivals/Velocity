@@ -34,6 +34,7 @@ import com.velocitypowered.proxy.connection.client.ClientConfigSessionHandler;
 import com.velocitypowered.proxy.connection.client.ConnectedPlayer;
 import com.velocitypowered.proxy.connection.player.resourcepack.VelocityResourcePackInfo;
 import com.velocitypowered.proxy.connection.player.resourcepack.handler.ResourcePackHandler;
+import com.velocitypowered.proxy.connection.registry.ClientRegistries;
 import com.velocitypowered.proxy.connection.util.ConnectionMessages;
 import com.velocitypowered.proxy.connection.util.ConnectionRequestResults;
 import com.velocitypowered.proxy.connection.util.ConnectionRequestResults.Impl;
@@ -50,10 +51,12 @@ import com.velocitypowered.proxy.protocol.packet.RemoveResourcePackPacket;
 import com.velocitypowered.proxy.protocol.packet.ResourcePackRequestPacket;
 import com.velocitypowered.proxy.protocol.packet.ResourcePackResponsePacket;
 import com.velocitypowered.proxy.protocol.packet.TransferPacket;
+import com.velocitypowered.proxy.protocol.packet.config.ActiveFeaturesPacket;
 import com.velocitypowered.proxy.protocol.packet.config.ClientboundCustomReportDetailsPacket;
 import com.velocitypowered.proxy.protocol.packet.config.ClientboundServerLinksPacket;
 import com.velocitypowered.proxy.protocol.packet.config.CodeOfConductPacket;
 import com.velocitypowered.proxy.protocol.packet.config.FinishedUpdatePacket;
+import com.velocitypowered.proxy.protocol.packet.config.KnownPacksPacket;
 import com.velocitypowered.proxy.protocol.packet.config.RegistrySyncPacket;
 import com.velocitypowered.proxy.protocol.packet.config.StartUpdatePacket;
 import com.velocitypowered.proxy.protocol.packet.config.TagsUpdatePacket;
@@ -66,6 +69,7 @@ import java.util.concurrent.CompletableFuture;
 import net.kyori.adventure.key.Key;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.checkerframework.checker.nullness.qual.Nullable;
 
 /**
  * A special session handler that catches "last minute" disconnects. This version is to accommodate
@@ -83,6 +87,8 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
   private ResourcePackInfo resourcePackToApply;
 
   private State state;
+
+  private ClientRegistries.@Nullable Recorder registryRecorder;
 
   /**
    * Creates the new transition handler.
@@ -106,6 +112,9 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
       resourcePackToApply = player.resourcePackHandler().getFirstAppliedPack();
       player.resourcePackHandler().clearAppliedResourcePacks();
     }
+    registryRecorder = server.getConfiguration().isSkipReconfiguration()
+        && player.getProtocolVersion().noLessThan(ProtocolVersion.MINECRAFT_1_20_5)
+        ? new ClientRegistries.Recorder(player.getProtocolVersion()) : null;
   }
 
   @Override
@@ -125,7 +134,26 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
   }
 
   @Override
+  public boolean handle(KnownPacksPacket packet) {
+    if (registryRecorder != null) {
+      registryRecorder.record(packet);
+    }
+    return false; // forward
+  }
+
+  @Override
+  public boolean handle(ActiveFeaturesPacket packet) {
+    if (registryRecorder != null) {
+      registryRecorder.record(packet);
+    }
+    return false; // forward
+  }
+
+  @Override
   public boolean handle(TagsUpdatePacket packet) {
+    if (registryRecorder != null) {
+      registryRecorder.record(packet);
+    }
     serverConn.getPlayer().getConnection().write(packet);
     return true;
   }
@@ -241,6 +269,7 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
     smc.getChannel().pipeline().get(MinecraftDecoder.class).setState(StateRegistry.PLAY);
     //noinspection DataFlowIssue
     configHandler.handleBackendFinishUpdate(serverConn).thenRunAsync(() -> {
+      player.setRegistries(registryRecorder == null ? null : registryRecorder.build());
       smc.write(FinishedUpdatePacket.INSTANCE);
       if (serverConn == player.getConnectedServer()) {
         smc.setActiveSessionHandler(StateRegistry.PLAY);
@@ -306,6 +335,9 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
 
   @Override
   public boolean handle(RegistrySyncPacket packet) {
+    if (registryRecorder != null) {
+      registryRecorder.record(packet);
+    }
     serverConn.getPlayer().getConnection().write(packet.retain());
     return true;
   }

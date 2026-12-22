@@ -44,10 +44,12 @@ import com.velocitypowered.proxy.protocol.MinecraftPacket;
 import com.velocitypowered.proxy.protocol.StateRegistry;
 import com.velocitypowered.proxy.protocol.netty.MinecraftDecoder;
 import com.velocitypowered.proxy.protocol.packet.BossBarPacket;
+import com.velocitypowered.proxy.protocol.packet.BundleDelimiterPacket;
 import com.velocitypowered.proxy.protocol.packet.ClientSettingsPacket;
 import com.velocitypowered.proxy.protocol.packet.JoinGamePacket;
 import com.velocitypowered.proxy.protocol.packet.KeepAlivePacket;
 import com.velocitypowered.proxy.protocol.packet.LegacyPlayerAbsorptionPacket;
+import com.velocitypowered.proxy.protocol.packet.PingIdentifyPacket;
 import com.velocitypowered.proxy.protocol.packet.PluginMessagePacket;
 import com.velocitypowered.proxy.protocol.packet.ResourcePackResponsePacket;
 import com.velocitypowered.proxy.protocol.packet.RespawnPacket;
@@ -89,6 +91,7 @@ import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import net.kyori.adventure.key.Key;
@@ -617,16 +620,16 @@ public class ClientPlaySessionHandler implements MinecraftSessionHandler {
 
       // Send keep alive to try to avoid timeouts
       player.sendKeepAlive();
+    }
 
-      // Config state clears everything in the client. No need to clear later.
-      spawned = false;
-      player.clearPlayerListHeaderAndFooterSilent();
-      player.getTabList().clearAllSilent();
-      if (player.getProtocolVersion().noLessThan(ProtocolVersion.MINECRAFT_1_20_2)) {
-        player.getBossBarManager().dropPackets();
-      } else {
-        serverBossBars.clear();
-      }
+    // Config state clears everything in the client. No need to clear later.
+    spawned = false;
+    player.clearPlayerListHeaderAndFooterSilent();
+    player.getTabList().clearAllSilent();
+    if (player.getProtocolVersion().noLessThan(ProtocolVersion.MINECRAFT_1_20_2)) {
+      player.getBossBarManager().dropPackets();
+    } else {
+      serverBossBars.clear();
     }
 
     player.switchToConfigState();
@@ -659,6 +662,8 @@ public class ClientPlaySessionHandler implements MinecraftSessionHandler {
       // entity IDs and send new dimension information.
       if (player.getConnection().getType() == ConnectionTypes.LEGACY_FORGE) {
         this.doSafeClientServerSwitch(joinGame);
+      } else if (player.getProtocolVersion().noLessThan(ProtocolVersion.MINECRAFT_1_20_5)) {
+        this.doSeamlessClientServerSwitch(joinGame, serverMc);
       } else {
         this.doFastClientServerSwitch(joinGame);
       }
@@ -741,6 +746,27 @@ public class ClientPlaySessionHandler implements MinecraftSessionHandler {
     }
     player.getConnection().delayedWrite(joinGame);
     player.getConnection().delayedWrite(respawn);
+  }
+
+  private void doSeamlessClientServerSwitch(JoinGamePacket joinGame, MinecraftConnection serverMc) {
+    // The client was not reconfigured, so it still has the state of the previous server.
+    final MinecraftConnection connection = player.getConnection();
+    player.getServerPlayState().removeFrom(connection);
+    player.discardChatQueue();
+
+    // Until the client answers the ping, it still plays on the previous server. The packets are
+    // bundled so that the client handles them at once and does not send anything in between.
+    final int pingId = ThreadLocalRandom.current().nextInt();
+    connection.dropPlayPacketsUntilPong(pingId);
+    connection.delayedWrite(BundleDelimiterPacket.INSTANCE);
+    connection.delayedWrite(new PingIdentifyPacket(pingId));
+    this.doFastClientServerSwitch(joinGame);
+    connection.delayedWrite(BundleDelimiterPacket.INSTANCE);
+
+    // The settings may have changed since they were sent in the config state.
+    if (player.getClientSettingsPacket() != null) {
+      serverMc.delayedWrite(player.getClientSettingsPacket());
+    }
   }
 
   private void doSafeClientServerSwitch(JoinGamePacket joinGame) {

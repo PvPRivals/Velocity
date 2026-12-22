@@ -453,6 +453,10 @@ public class VelocityConfiguration implements ProxyConfig {
     return advanced.isEnableReusePort();
   }
 
+  public boolean isSkipReconfiguration() {
+    return advanced.isSkipReconfiguration();
+  }
+
   public PacketLimiterConfig getPacketLimiterConfig() {
     return packetLimiterConfig;
   }
@@ -789,6 +793,8 @@ public class VelocityConfiguration implements ProxyConfig {
     private int tabCompleteRateLimit = 50;
     @Expose
     private int kickAfterRateLimitedTabCompletes = 10;
+    @Expose
+    private boolean skipReconfiguration = false;
 
     private Advanced() {
     }
@@ -820,6 +826,7 @@ public class VelocityConfiguration implements ProxyConfig {
         this.kickAfterRateLimitedCommands = config.getIntOrElse("kick-after-rate-limited-commands", 0);
         this.tabCompleteRateLimit = config.getIntOrElse("tab-complete-rate-limit", 10); // very lenient
         this.kickAfterRateLimitedTabCompletes = config.getIntOrElse("kick-after-rate-limited-tab-completes", 0);
+        this.skipReconfiguration = config.getOrElse("skip-reconfiguration", false);
       }
     }
 
@@ -907,6 +914,10 @@ public class VelocityConfiguration implements ProxyConfig {
       return kickAfterRateLimitedTabCompletes;
     }
 
+    public boolean isSkipReconfiguration() {
+      return skipReconfiguration;
+    }
+
     @Override
     public String toString() {
       return "Advanced{"
@@ -925,6 +936,7 @@ public class VelocityConfiguration implements ProxyConfig {
           + ", logPlayerConnections=" + logPlayerConnections
           + ", acceptTransfers=" + acceptTransfers
           + ", enableReusePort=" + enableReusePort
+          + ", skipReconfiguration=" + skipReconfiguration
           + '}';
     }
   }

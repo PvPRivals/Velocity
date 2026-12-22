@@ -50,6 +50,7 @@ import com.velocitypowered.proxy.protocol.netty.MinecraftVarintFrameDecoder;
 import com.velocitypowered.proxy.protocol.netty.MinecraftVarintLengthEncoder;
 import com.velocitypowered.proxy.protocol.netty.PlayPacketQueueInboundHandler;
 import com.velocitypowered.proxy.protocol.netty.PlayPacketQueueOutboundHandler;
+import com.velocitypowered.proxy.protocol.netty.StalePlayPacketHandler;
 import com.velocitypowered.proxy.protocol.packet.SetCompressionPacket;
 import com.velocitypowered.proxy.util.except.QuietDecoderException;
 import io.netty.buffer.ByteBuf;
@@ -534,6 +535,24 @@ public class MinecraftConnection extends ChannelInboundHandlerAdapter {
       this.channel.pipeline().addAfter(Connections.MINECRAFT_ENCODER, Connections.PLAY_PACKET_QUEUE_OUTBOUND,
            new PlayPacketQueueOutboundHandler(this.protocolVersion,
                channel.pipeline().get(MinecraftEncoder.class).getDirection()));
+    }
+  }
+
+  /**
+   * Drops the PLAY packets the client meant for its previous server, which are all that arrive
+   * before its answer to the given ping.
+   *
+   * @param pingId the ID of the ping
+   */
+  public void dropPlayPacketsUntilPong(int pingId) {
+    ensureInEventLoop();
+
+    if (this.channel.pipeline().get(Connections.STALE_PLAY_PACKETS)
+        instanceof StalePlayPacketHandler handler) {
+      handler.setPingId(pingId);
+    } else {
+      this.channel.pipeline().addAfter(Connections.MINECRAFT_DECODER,
+          Connections.STALE_PLAY_PACKETS, new StalePlayPacketHandler(pingId));
     }
   }
 

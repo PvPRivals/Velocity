@@ -57,6 +57,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.checkerframework.checker.nullness.qual.Nullable;
 
 /**
  * Handles the client config stage.
@@ -72,6 +73,9 @@ public class ClientConfigSessionHandler implements MinecraftSessionHandler {
 
   private CompletableFuture<?> configurationFuture;
   private CompletableFuture<Void> configSwitchFuture;
+
+  private @Nullable KnownPacksPacket knownPacksAnswer;
+  private boolean ignoreNextKnownPacksAnswer;
 
   /**
    * Constructs a client config session handler.
@@ -197,7 +201,13 @@ public class ClientConfigSessionHandler implements MinecraftSessionHandler {
 
   @Override
   public boolean handle(KnownPacksPacket packet) {
+    knownPacksAnswer = packet;
+    final boolean alreadyAnswered = ignoreNextKnownPacksAnswer;
+    ignoreNextKnownPacksAnswer = false;
     callConfigurationEvent().thenRun(() -> {
+      if (alreadyAnswered) {
+        return;
+      }
       VelocityServerConnection targetServer =
           player.getConnectionInFlightOrConnectedServer();
       if (targetServer != null) {
@@ -344,28 +354,53 @@ public class ClientConfigSessionHandler implements MinecraftSessionHandler {
   }
 
   /**
+   * Returns the client's answer to the known packs of the last server that configured it.
+   *
+   * @return the answer, or {@code null} if there was none yet
+   */
+  public @Nullable KnownPacksPacket getKnownPacksAnswer() {
+    return knownPacksAnswer;
+  }
+
+  /**
+   * Keeps the client's next answer to a server's known packs from being forwarded, because it was
+   * already given on behalf of the client.
+   */
+  public void ignoreNextKnownPacksAnswer() {
+    ignoreNextKnownPacksAnswer = true;
+  }
+
+  /**
+   * Sends a server what the client only tells about itself once per session.
+   *
+   * @param serverConn the server connection
+   */
+  public void sendClientInformation(VelocityServerConnection serverConn) {
+    final MinecraftConnection smc = serverConn.ensureConnected();
+    final String brand = player.getClientBrand();
+    if (brand != null && brandChannel != null) {
+      final ByteBuf buf = Unpooled.buffer();
+      ProtocolUtils.writeString(buf, brand);
+      final PluginMessagePacket brandPacket = new PluginMessagePacket(brandChannel, buf);
+      smc.write(brandPacket);
+    }
+
+    final byte[] modList = player.getClientModList();
+    if (modList != null) {
+      smc.write(new PluginMessagePacket(PluginMessageUtil.MOD_LIST_CHANNEL,
+          Unpooled.wrappedBuffer(modList)));
+    }
+  }
+
+  /**
    * Handles the backend finishing the config stage.
    *
    * @param serverConn the server connection
    * @return a future that completes when the config stage is finished
    */
   public CompletableFuture<Void> handleBackendFinishUpdate(VelocityServerConnection serverConn) {
-    final MinecraftConnection smc = serverConn.ensureConnected();
-
     if (serverConn != serverConn.getPlayer().getConnectedServer()) {
-      final String brand = serverConn.getPlayer().getClientBrand();
-      if (brand != null && brandChannel != null) {
-        final ByteBuf buf = Unpooled.buffer();
-        ProtocolUtils.writeString(buf, brand);
-        final PluginMessagePacket brandPacket = new PluginMessagePacket(brandChannel, buf);
-        smc.write(brandPacket);
-      }
-
-      final byte[] modList = serverConn.getPlayer().getClientModList();
-      if (modList != null) {
-        smc.write(new PluginMessagePacket(PluginMessageUtil.MOD_LIST_CHANNEL,
-            Unpooled.wrappedBuffer(modList)));
-      }
+      sendClientInformation(serverConn);
     }
 
     callConfigurationEvent().thenCompose(v -> {
