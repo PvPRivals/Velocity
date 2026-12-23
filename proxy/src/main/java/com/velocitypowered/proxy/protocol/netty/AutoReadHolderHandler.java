@@ -21,7 +21,7 @@ import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.util.ReferenceCountUtil;
 import java.util.ArrayDeque;
-import java.util.Queue;
+import java.util.Deque;
 
 /**
  * A variation on {@link io.netty.handler.flow.FlowControlHandler} that explicitly holds messages on
@@ -29,10 +29,21 @@ import java.util.Queue;
  */
 public class AutoReadHolderHandler extends ChannelDuplexHandler {
 
-  private final Queue<Object> queuedMessages;
+  private final Deque<Object> queuedMessages;
 
   public AutoReadHolderHandler() {
     this.queuedMessages = new ArrayDeque<>();
+  }
+
+  /**
+   * Holds messages that were already handed on once until auto-read is turned on again.
+   *
+   * @param messages the messages, which are moved in front of the ones that are held already
+   */
+  public void holdAgain(Deque<?> messages) {
+    while (!messages.isEmpty()) {
+      this.queuedMessages.addFirst(messages.pollLast());
+    }
   }
 
   @Override
@@ -44,7 +55,9 @@ public class AutoReadHolderHandler extends ChannelDuplexHandler {
   private void drainQueuedMessages(ChannelHandlerContext ctx) {
     if (!this.queuedMessages.isEmpty()) {
       Object queued;
-      while ((queued = this.queuedMessages.poll()) != null) {
+      // Handling a message may turn auto-read off again, in which case the others have to wait.
+      while (ctx.channel().config().isAutoRead()
+          && (queued = this.queuedMessages.poll()) != null) {
         ctx.fireChannelRead(queued);
       }
       ctx.fireChannelReadComplete();

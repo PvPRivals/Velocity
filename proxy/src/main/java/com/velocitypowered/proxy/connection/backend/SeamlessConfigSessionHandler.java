@@ -32,6 +32,7 @@ import com.velocitypowered.proxy.connection.util.ConnectionRequestResults;
 import com.velocitypowered.proxy.connection.util.ConnectionRequestResults.Impl;
 import com.velocitypowered.proxy.protocol.MinecraftPacket;
 import com.velocitypowered.proxy.protocol.StateRegistry;
+import com.velocitypowered.proxy.protocol.netty.AutoReadHolderHandler;
 import com.velocitypowered.proxy.protocol.packet.ClientboundStoreCookiePacket;
 import com.velocitypowered.proxy.protocol.packet.DisconnectPacket;
 import com.velocitypowered.proxy.protocol.packet.KeepAlivePacket;
@@ -48,7 +49,7 @@ import com.velocitypowered.proxy.protocol.util.PluginMessageUtil;
 import io.netty.util.ReferenceCountUtil;
 import java.util.ArrayDeque;
 import java.util.Collection;
-import java.util.Queue;
+import java.util.Deque;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import org.apache.logging.log4j.LogManager;
@@ -72,7 +73,7 @@ public class SeamlessConfigSessionHandler implements MinecraftSessionHandler {
   private final CompletableFuture<Impl> resultFuture;
   private final ClientConfigSessionHandler clientConfigHandler;
   private final ClientRegistries.Recorder registryRecorder;
-  private final Queue<MinecraftPacket> heldPackets = new ArrayDeque<>();
+  private final Deque<MinecraftPacket> heldPackets = new ArrayDeque<>();
   private boolean knownPacksAnswered;
   private boolean reconfiguring;
 
@@ -208,6 +209,11 @@ public class SeamlessConfigSessionHandler implements MinecraftSessionHandler {
         || isRegistered(serverConn.getPlayer().getClientsideChannels(), packet)) {
       return false;
     }
+    if (server.getChannelRegistrar().getFromId(packet.getChannel()) != null) {
+      // This one is for a plugin on the proxy, which has to be done with it before the server
+      // continues.
+      return new ConfigSessionHandler(server, serverConn, resultFuture).handle(packet);
+    }
     hold(packet);
     return true;
   }
@@ -341,13 +347,8 @@ public class SeamlessConfigSessionHandler implements MinecraftSessionHandler {
         new ConfigSessionHandler(server, serverConn, resultFuture);
     smc.setActiveSessionHandler(StateRegistry.CONFIG, configHandler);
 
-    MinecraftPacket held;
-    while ((held = heldPackets.poll()) != null) {
-      if (!held.handle(configHandler)) {
-        configHandler.handleGeneric(held);
-      }
-      ReferenceCountUtil.release(held);
-    }
+    // Handling some of the held packets pauses the connection, so they are read like new ones.
+    smc.getChannel().pipeline().get(AutoReadHolderHandler.class).holdAgain(heldPackets);
     smc.setAutoReading(true);
   }
 }
