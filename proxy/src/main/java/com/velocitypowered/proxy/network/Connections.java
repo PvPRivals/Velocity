@@ -22,6 +22,7 @@ package com.velocitypowered.proxy.network;
  */
 public class Connections {
 
+  public static final String CHUNK_CACHE = "chunk-cache";
   public static final String CIPHER_DECODER = "cipher-decoder";
   public static final String CIPHER_ENCODER = "cipher-encoder";
   public static final String COMPRESSION_DECODER = "compression-decoder";

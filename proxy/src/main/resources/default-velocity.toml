@@ -195,6 +195,13 @@ kick-after-rate-limited-tab-completes = 0
 # the base values it had on the previous server.
 skip-reconfiguration = false
 
+# How many megabytes of chunks to keep compressed, so chunks players were sent before are not
+# compressed again for each of them and servers only send a reference to them. Works for RivalsSpigot
+# and RivalsPaper servers that enable their proxy chunk cache, with "legacy" or "bungeeguard"
+# forwarding. The memory is part of the proxy's heap. Setting this to 0 disables the cache. Changes
+# need a restart.
+chunk-cache-megabytes = 0
+
 [query]
 # Whether to enable responding to GameSpy 4 query responses or not.
 enabled = false

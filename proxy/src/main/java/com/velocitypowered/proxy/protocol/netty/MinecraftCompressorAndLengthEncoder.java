@@ -18,8 +18,11 @@
 package com.velocitypowered.proxy.protocol.netty;
 
 import com.velocitypowered.proxy.protocol.ProtocolUtils;
+import com.velocitypowered.proxy.protocol.netty.chunkcache.CachedChunkPacket;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufAllocator;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelPromise;
 import io.netty.handler.codec.MessageToMessageEncoder;
 import io.papermc.crumple.Crumple;
 import io.papermc.crumple.CrumpleBuffers;
@@ -50,10 +53,20 @@ public class MinecraftCompressorAndLengthEncoder extends MessageToMessageEncoder
   }
 
   @Override
+  public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise)
+      throws Exception {
+    if (msg instanceof CachedChunkPacket chunk) {
+      ctx.write(chunk.writeFrame(ctx.alloc()), promise);
+    } else {
+      super.write(ctx, msg, promise);
+    }
+  }
+
+  @Override
   protected void encode(ChannelHandlerContext ctx, ByteBuf msg, List<Object> out)
       throws Exception {
     int uncompressed = msg.readableBytes();
-    if (uncompressed < threshold) {
+    if (!isCompressed(uncompressed)) {
       // Under the threshold, there is nothing to do.
       int packetLength = uncompressed + 1;
       checkPacketLength(packetLength);
@@ -71,15 +84,7 @@ public class MinecraftCompressorAndLengthEncoder extends MessageToMessageEncoder
   private ByteBuf handleCompressed(ChannelHandlerContext ctx, ByteBuf msg)
       throws DataFormatException {
     int uncompressed = msg.readableBytes();
-    CompressionContext context = CompressionContext.current();
-
-    ByteBuf compatibleIn = CrumpleBuffers.ensureCompatible(ctx.alloc(), Crumple.compress(), msg);
-    ByteBuf compressed;
-    try {
-      compressed = context.deflate(ctx.alloc(), level, compatibleIn);
-    } finally {
-      compatibleIn.release();
-    }
+    ByteBuf compressed = compress(ctx.alloc(), msg);
 
     // The compressed data is only valid until the next deflate() on this thread, so copy it out
     // before doing anything else.
@@ -93,7 +98,41 @@ public class MinecraftCompressorAndLengthEncoder extends MessageToMessageEncoder
     return buf;
   }
 
-  private static void checkPacketLength(int packetLength) throws DataFormatException {
+  /**
+   * Returns whether packets of a length are sent compressed.
+   *
+   * @param length the uncompressed length of the packet
+   * @return whether the packet is compressed
+   */
+  public boolean isCompressed(int length) {
+    return length >= threshold;
+  }
+
+  /**
+   * Compresses data like the packets of this connection.
+   *
+   * @param alloc the allocator to use
+   * @param data the data to compress
+   * @return the zlib stream, which is not owned by the caller and only valid until something else is
+   *     compressed on this thread
+   * @throws DataFormatException if the data can not be compressed or never fits in a packet
+   */
+  public ByteBuf compress(ByteBufAllocator alloc, ByteBuf data) throws DataFormatException {
+    ByteBuf compatibleIn = CrumpleBuffers.ensureCompatible(alloc, Crumple.compress(), data);
+    try {
+      return CompressionContext.current().deflate(alloc, level, compatibleIn);
+    } finally {
+      compatibleIn.release();
+    }
+  }
+
+  /**
+   * Checks that a packet fits in a frame.
+   *
+   * @param packetLength the length of the packet as it is sent
+   * @throws DataFormatException if the packet is too long
+   */
+  public static void checkPacketLength(int packetLength) throws DataFormatException {
     // The length is sent as a VarInt of at most 3 bytes, which clients and servers enforce.
     if (packetLength > CompressionContext.MAX_PACKET_LENGTH) {
       throw new DataFormatException("Packet is too large: " + packetLength + " bytes, the"

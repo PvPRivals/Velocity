@@ -29,6 +29,7 @@ import com.velocitypowered.api.proxy.messages.ChannelIdentifier;
 import com.velocitypowered.api.proxy.messages.PluginMessageEncoder;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import com.velocitypowered.api.proxy.server.ServerInfo;
+import com.velocitypowered.api.util.GameProfile;
 import com.velocitypowered.proxy.VelocityServer;
 import com.velocitypowered.proxy.config.PlayerInfoForwarding;
 import com.velocitypowered.proxy.connection.ConnectionTypes;
@@ -40,6 +41,8 @@ import com.velocitypowered.proxy.connection.client.ConnectedPlayer;
 import com.velocitypowered.proxy.connection.forge.modern.ModernForgeConnectionType;
 import com.velocitypowered.proxy.connection.util.ConnectionRequestResults.Impl;
 import com.velocitypowered.proxy.protocol.StateRegistry;
+import com.velocitypowered.proxy.protocol.netty.chunkcache.ChunkCache;
+import com.velocitypowered.proxy.protocol.netty.chunkcache.ChunkCacheProtocol;
 import com.velocitypowered.proxy.protocol.packet.HandshakePacket;
 import com.velocitypowered.proxy.protocol.packet.JoinGamePacket;
 import com.velocitypowered.proxy.protocol.packet.PluginMessagePacket;
@@ -158,7 +161,7 @@ public class VelocityServerConnection implements MinecraftConnectionAssociation,
               return InetSocketAddress.createUnresolved("::", 0);
             }).getHostString(),
       getPlayerRemoteAddressAsString(),
-      proxyPlayer.getGameProfile()
+      createForwardedProfile()
     );
   }
 
@@ -172,9 +175,23 @@ public class VelocityServerConnection implements MinecraftConnectionAssociation,
         return InetSocketAddress.createUnresolved("::", 0);
       }).getHostString(),
       getPlayerRemoteAddressAsString(),
-      proxyPlayer.getGameProfile(),
+      createForwardedProfile(),
       forwardingSecret
     );
+  }
+
+  /**
+   * Announces the chunk cache with the player's profile, so a server that supports it knows before
+   * it sends any chunk.
+   */
+  private GameProfile createForwardedProfile() {
+    GameProfile profile = proxyPlayer.getGameProfile();
+    ChunkCache chunkCache = server.getChunkCache();
+    if (chunkCache == null) {
+      return profile;
+    }
+    return profile.addProperty(new GameProfile.Property(ChunkCacheProtocol.PROPERTY,
+        chunkCache.getId() + ":" + proxyPlayer.getProtocolVersion().getProtocol(), ""));
   }
 
   private void startHandshake() {

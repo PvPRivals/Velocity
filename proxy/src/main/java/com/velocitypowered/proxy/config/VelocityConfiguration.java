@@ -457,6 +457,15 @@ public class VelocityConfiguration implements ProxyConfig {
     return advanced.isSkipReconfiguration();
   }
 
+  /**
+   * Returns how many megabytes of chunks to cache.
+   *
+   * @return the size of the chunk cache, or 0 if there is none
+   */
+  public int getChunkCacheMegabytes() {
+    return advanced.getChunkCacheMegabytes();
+  }
+
   public PacketLimiterConfig getPacketLimiterConfig() {
     return packetLimiterConfig;
   }
@@ -795,6 +804,8 @@ public class VelocityConfiguration implements ProxyConfig {
     private int kickAfterRateLimitedTabCompletes = 10;
     @Expose
     private boolean skipReconfiguration = false;
+    @Expose
+    private int chunkCacheMegabytes = 0;
 
     private Advanced() {
     }
@@ -827,6 +838,7 @@ public class VelocityConfiguration implements ProxyConfig {
         this.tabCompleteRateLimit = config.getIntOrElse("tab-complete-rate-limit", 10); // very lenient
         this.kickAfterRateLimitedTabCompletes = config.getIntOrElse("kick-after-rate-limited-tab-completes", 0);
         this.skipReconfiguration = config.getOrElse("skip-reconfiguration", false);
+        this.chunkCacheMegabytes = Math.max(0, config.getIntOrElse("chunk-cache-megabytes", 0));
       }
     }
 
@@ -918,6 +930,10 @@ public class VelocityConfiguration implements ProxyConfig {
       return skipReconfiguration;
     }
 
+    public int getChunkCacheMegabytes() {
+      return chunkCacheMegabytes;
+    }
+
     @Override
     public String toString() {
       return "Advanced{"
@@ -937,6 +953,7 @@ public class VelocityConfiguration implements ProxyConfig {
           + ", acceptTransfers=" + acceptTransfers
           + ", enableReusePort=" + enableReusePort
           + ", skipReconfiguration=" + skipReconfiguration
+          + ", chunkCacheMegabytes=" + chunkCacheMegabytes
           + '}';
     }
   }

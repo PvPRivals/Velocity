@@ -34,6 +34,8 @@ import com.velocitypowered.proxy.connection.util.ConnectionMessages;
 import com.velocitypowered.proxy.connection.util.ConnectionRequestResults;
 import com.velocitypowered.proxy.connection.util.ConnectionRequestResults.Impl;
 import com.velocitypowered.proxy.protocol.StateRegistry;
+import com.velocitypowered.proxy.protocol.netty.chunkcache.ChunkCache;
+import com.velocitypowered.proxy.protocol.netty.chunkcache.ChunkCacheHandler;
 import com.velocitypowered.proxy.protocol.packet.DisconnectPacket;
 import com.velocitypowered.proxy.protocol.packet.JoinGamePacket;
 import com.velocitypowered.proxy.protocol.packet.KeepAlivePacket;
@@ -69,6 +71,16 @@ public class TransitionSessionHandler implements MinecraftSessionHandler {
     this.resultFuture = resultFuture;
     this.bungeecordMessageResponder = new BungeeCordMessageResponder(server,
         serverConn.getPlayer());
+  }
+
+  @Override
+  public void activated() {
+    ChunkCache chunkCache = server.getChunkCache();
+    if (chunkCache != null) {
+      // From here on, compression is set up and the server may send chunks
+      ChunkCacheHandler.install(chunkCache, serverConn.ensureConnected().getChannel(),
+          serverConn.getPlayer().getConnection().getChannel());
+    }
   }
 
   @Override
