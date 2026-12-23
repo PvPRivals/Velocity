@@ -66,9 +66,11 @@ import com.velocitypowered.proxy.connection.player.bossbar.BossBarManager;
 import com.velocitypowered.proxy.connection.player.bundle.BundleDelimiterHandler;
 import com.velocitypowered.proxy.connection.player.resourcepack.VelocityResourcePackInfo;
 import com.velocitypowered.proxy.connection.player.resourcepack.handler.ResourcePackHandler;
+import com.velocitypowered.proxy.connection.registry.ClientRegistries;
 import com.velocitypowered.proxy.connection.util.ConnectionMessages;
 import com.velocitypowered.proxy.connection.util.ConnectionRequestResults.Impl;
 import com.velocitypowered.proxy.connection.util.VelocityInboundConnection;
+import com.velocitypowered.proxy.network.Connections;
 import com.velocitypowered.proxy.protocol.MinecraftPacket;
 import com.velocitypowered.proxy.protocol.StateRegistry;
 import com.velocitypowered.proxy.protocol.netty.MinecraftEncoder;
@@ -204,6 +206,8 @@ public class ConnectedPlayer implements MinecraftConnectionAssociation, Player, 
   private volatile ChatQueue chatQueue;
   private final ChatBuilderFactory chatBuilderFactory;
   private final BossBarManager bossBarManager;
+  private final ServerPlayState serverPlayState = new ServerPlayState();
+  private @Nullable ClientRegistries registries; // 1.20.5+
 
   ConnectedPlayer(VelocityServer server, GameProfile profile, MinecraftConnection connection,
                   @Nullable InetSocketAddress virtualHost, @Nullable String rawVirtualHost, boolean onlineMode,
@@ -1377,6 +1381,33 @@ public class ConnectedPlayer implements MinecraftConnectionAssociation, Player, 
   }
 
   /**
+   * Closes the bundle a server did not finish before the player left it.
+   */
+  public void closeOpenBundle() {
+    if (bundleHandler.isInBundleSession()) {
+      bundleHandler.toggleBundleSession();
+      connection.write(BundleDelimiterPacket.INSTANCE);
+    }
+  }
+
+  /**
+   * Returns what the client was last configured with.
+   *
+   * @return the registries, or {@code null} if they are unknown
+   */
+  public @Nullable ClientRegistries getRegistries() {
+    return registries;
+  }
+
+  public void setRegistries(@Nullable ClientRegistries registries) {
+    this.registries = registries;
+  }
+
+  public ServerPlayState getServerPlayState() {
+    return serverPlayState;
+  }
+
+  /**
    * Switches the connection to the client into config state.
    */
   public void switchToConfigState() {
@@ -1388,10 +1419,14 @@ public class ConnectedPlayer implements MinecraftConnectionAssociation, Player, 
             return;
           }
 
-          if (bundleHandler.isInBundleSession()) {
-            bundleHandler.toggleBundleSession();
-            connection.write(BundleDelimiterPacket.INSTANCE);
+          // The previous server may have started reconfiguring the client on its own already.
+          if (connection.getChannel().pipeline().get(Connections.PLAY_PACKET_QUEUE_OUTBOUND) != null) {
+            return;
           }
+
+          closeOpenBundle();
+          registries = null;
+          serverPlayState.clear();
           connection.write(StartUpdatePacket.INSTANCE);
           connection.pendingConfigurationSwitch = true;
           connection.getChannel().pipeline().get(MinecraftEncoder.class).setState(StateRegistry.CONFIG);

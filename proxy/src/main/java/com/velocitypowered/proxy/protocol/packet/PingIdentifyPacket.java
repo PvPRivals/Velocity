@@ -27,6 +27,17 @@ public class PingIdentifyPacket implements MinecraftPacket {
 
   private int id;
 
+  public PingIdentifyPacket() {
+  }
+
+  public PingIdentifyPacket(int id) {
+    this.id = id;
+  }
+
+  public int getId() {
+    return id;
+  }
+
   @Override
   public String toString() {
     return "Ping{" + "id=" + id + '}';

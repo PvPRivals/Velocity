@@ -63,15 +63,20 @@ import com.velocitypowered.proxy.protocol.packet.RemovePlayerInfoPacket;
 import com.velocitypowered.proxy.protocol.packet.RemoveResourcePackPacket;
 import com.velocitypowered.proxy.protocol.packet.ResourcePackRequestPacket;
 import com.velocitypowered.proxy.protocol.packet.ResourcePackResponsePacket;
+import com.velocitypowered.proxy.protocol.packet.ScoreboardObjectivePacket;
+import com.velocitypowered.proxy.protocol.packet.ScoreboardTeamPacket;
 import com.velocitypowered.proxy.protocol.packet.ServerDataPacket;
 import com.velocitypowered.proxy.protocol.packet.TabCompleteResponsePacket;
+import com.velocitypowered.proxy.protocol.packet.TrackedWaypointPacket;
 import com.velocitypowered.proxy.protocol.packet.TransferPacket;
 import com.velocitypowered.proxy.protocol.packet.UpsertPlayerInfoPacket;
 import com.velocitypowered.proxy.protocol.packet.chat.ComponentHolder;
 import com.velocitypowered.proxy.protocol.packet.config.StartUpdatePacket;
+import com.velocitypowered.proxy.protocol.packet.config.TagsUpdatePacket;
 import com.velocitypowered.proxy.protocol.util.DeferredByteBufHolder;
 import com.velocitypowered.proxy.protocol.util.PluginMessageUtil;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufHolder;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
@@ -194,7 +199,34 @@ public class BackendPlaySessionHandler implements MinecraftSessionHandler {
       } else if (packet.getAction() == BossBarPacket.REMOVE) {
         playerSessionHandler.getServerBossBars().remove(packet.getUuid());
       }
+    } else {
+      serverConn.getPlayer().getServerPlayState().track(packet);
     }
+    return false; // forward
+  }
+
+  @Override
+  public boolean handle(ScoreboardObjectivePacket packet) {
+    serverConn.getPlayer().getServerPlayState().track(packet);
+    return false; // forward
+  }
+
+  @Override
+  public boolean handle(ScoreboardTeamPacket packet) {
+    serverConn.getPlayer().getServerPlayState().track(packet);
+    return false; // forward
+  }
+
+  @Override
+  public boolean handle(TrackedWaypointPacket packet) {
+    serverConn.getPlayer().getServerPlayState().track(packet);
+    return false; // forward
+  }
+
+  @Override
+  public boolean handle(TagsUpdatePacket packet) {
+    // The client no longer has what it was configured with, so reconfigure it on the next switch.
+    serverConn.getPlayer().setRegistries(null);
     return false; // forward
   }
 
@@ -464,8 +496,8 @@ public class BackendPlaySessionHandler implements MinecraftSessionHandler {
 
   @Override
   public void handleGeneric(MinecraftPacket packet) {
-    if (packet instanceof PluginMessagePacket pluginMessage) {
-      pluginMessage.retain();
+    if (packet instanceof ByteBufHolder bufHolder) {
+      bufHolder.retain();
     }
     boolean huge = packet instanceof DeferredByteBufHolder def && def.content().readableBytes() > LARGE_PACKET_THRESHOLD;
     playerConnection.delayedWrite(packet);

@@ -196,10 +196,17 @@ public class LoginSessionHandler implements MinecraftSessionHandler {
         // server only replies once it has received it, so both directions switch over here.
         smc.setCompressionThreshold(pendingCompressionThreshold);
       }
-      smc.setActiveSessionHandler(StateRegistry.CONFIG, new ConfigSessionHandler(server, serverConn, resultFuture));
       ConnectedPlayer player = serverConn.getPlayer();
+      boolean seamless = SeamlessConfigSessionHandler.canAttempt(server, player);
+      smc.setActiveSessionHandler(StateRegistry.CONFIG, seamless
+          ? new SeamlessConfigSessionHandler(server, serverConn, resultFuture)
+          : new ConfigSessionHandler(server, serverConn, resultFuture));
       if (player.getClientSettingsPacket() != null) {
         smc.write(player.getClientSettingsPacket());
+      }
+      if (seamless) {
+        // The client stays connected to its previous server for now.
+        return true;
       }
       if (player.getConnection().getActiveSessionHandler() instanceof ClientPlaySessionHandler clientPlaySessionHandler) {
         smc.setAutoReading(false);

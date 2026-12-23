@@ -88,6 +88,8 @@ import com.velocitypowered.proxy.protocol.packet.RemoveResourcePackPacket;
 import com.velocitypowered.proxy.protocol.packet.ResourcePackRequestPacket;
 import com.velocitypowered.proxy.protocol.packet.ResourcePackResponsePacket;
 import com.velocitypowered.proxy.protocol.packet.RespawnPacket;
+import com.velocitypowered.proxy.protocol.packet.ScoreboardObjectivePacket;
+import com.velocitypowered.proxy.protocol.packet.ScoreboardTeamPacket;
 import com.velocitypowered.proxy.protocol.packet.ServerDataPacket;
 import com.velocitypowered.proxy.protocol.packet.ServerLoginPacket;
 import com.velocitypowered.proxy.protocol.packet.ServerLoginSuccessPacket;
@@ -101,6 +103,7 @@ import com.velocitypowered.proxy.protocol.packet.StatusRequestPacket;
 import com.velocitypowered.proxy.protocol.packet.StatusResponsePacket;
 import com.velocitypowered.proxy.protocol.packet.TabCompleteRequestPacket;
 import com.velocitypowered.proxy.protocol.packet.TabCompleteResponsePacket;
+import com.velocitypowered.proxy.protocol.packet.TrackedWaypointPacket;
 import com.velocitypowered.proxy.protocol.packet.TransferPacket;
 import com.velocitypowered.proxy.protocol.packet.UpsertPlayerInfoPacket;
 import com.velocitypowered.proxy.protocol.packet.chat.ChatAcknowledgementPacket;
@@ -438,6 +441,14 @@ public enum StateRegistry {
           map(0x0E, MINECRAFT_1_21_2, false),
           map(0x0F, MINECRAFT_1_21_6, false),
           map(0x10, MINECRAFT_26_1, false));
+      serverbound.register(
+          PingIdentifyPacket.class,
+          PingIdentifyPacket::new,
+          map(0x27, MINECRAFT_1_20_5, false),
+          map(0x29, MINECRAFT_1_21_2, false),
+          map(0x2B, MINECRAFT_1_21_4, false),
+          map(0x2C, MINECRAFT_1_21_6, false),
+          map(0x2D, MINECRAFT_26_1, false));
 
       clientbound.register(
           BossBarPacket.class,
@@ -921,6 +932,53 @@ public enum StateRegistry {
           map(0x89, MINECRAFT_26_1, false),
           map(0x8C, MINECRAFT_26_3, false),
           map(0x8D, MINECRAFT_26_4, false));
+      clientbound.register(
+          PingIdentifyPacket.class,
+          PingIdentifyPacket::new,
+          map(0x35, MINECRAFT_1_20_5, true),
+          map(0x37, MINECRAFT_1_21_2, true),
+          map(0x36, MINECRAFT_1_21_5, true),
+          map(0x3B, MINECRAFT_1_21_9, true),
+          map(0x3D, MINECRAFT_26_1, true),
+          map(0x3E, MINECRAFT_26_3, true),
+          map(0x3F, MINECRAFT_26_4, true));
+      clientbound.register(
+          ScoreboardObjectivePacket.class,
+          ScoreboardObjectivePacket::new,
+          map(0x5E, MINECRAFT_1_20_5, false),
+          map(0x64, MINECRAFT_1_21_2, false),
+          map(0x63, MINECRAFT_1_21_5, false),
+          map(0x68, MINECRAFT_1_21_9, false),
+          map(0x6A, MINECRAFT_26_1, false),
+          map(0x6C, MINECRAFT_26_3, false),
+          map(0x6D, MINECRAFT_26_4, false));
+      clientbound.register(
+          ScoreboardTeamPacket.class,
+          ScoreboardTeamPacket::new,
+          map(0x60, MINECRAFT_1_20_5, false),
+          map(0x67, MINECRAFT_1_21_2, false),
+          map(0x66, MINECRAFT_1_21_5, false),
+          map(0x6B, MINECRAFT_1_21_9, false),
+          map(0x6D, MINECRAFT_26_1, false),
+          map(0x6F, MINECRAFT_26_3, false),
+          map(0x70, MINECRAFT_26_4, false));
+      clientbound.register(
+          TagsUpdatePacket.class,
+          TagsUpdatePacket::new,
+          map(0x78, MINECRAFT_1_20_5, false),
+          map(0x7F, MINECRAFT_1_21_2, false),
+          map(0x84, MINECRAFT_1_21_9, false),
+          map(0x86, MINECRAFT_26_1, false),
+          map(0x89, MINECRAFT_26_3, false),
+          map(0x8A, MINECRAFT_26_4, false));
+      clientbound.register(
+          TrackedWaypointPacket.class,
+          TrackedWaypointPacket::new,
+          map(0x83, MINECRAFT_1_21_6, false),
+          map(0x88, MINECRAFT_1_21_9, false),
+          map(0x8A, MINECRAFT_26_1, false),
+          map(0x8D, MINECRAFT_26_3, false),
+          map(0x8E, MINECRAFT_26_4, false));
     }
   },
   LOGIN {

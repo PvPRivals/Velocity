@@ -37,6 +37,7 @@ public class Connections {
   public static final String READ_TIMEOUT = "read-timeout";
   public static final String PLAY_PACKET_QUEUE_OUTBOUND = "play-packet-queue-outbound";
   public static final String PLAY_PACKET_QUEUE_INBOUND = "play-packet-queue-inbound";
+  public static final String STALE_PLAY_PACKETS = "stale-play-packets";
 
   private Connections() {
     throw new AssertionError();
