@@ -18,6 +18,7 @@
 package com.velocitypowered.proxy.connection.backend;
 
 import com.velocitypowered.api.network.ProtocolVersion;
+import com.velocitypowered.api.proxy.messages.ChannelIdentifier;
 import com.velocitypowered.proxy.VelocityServer;
 import com.velocitypowered.proxy.connection.ConnectionTypes;
 import com.velocitypowered.proxy.connection.MinecraftConnection;
@@ -46,7 +47,9 @@ import com.velocitypowered.proxy.protocol.packet.config.TagsUpdatePacket;
 import com.velocitypowered.proxy.protocol.util.PluginMessageUtil;
 import io.netty.util.ReferenceCountUtil;
 import java.util.ArrayDeque;
+import java.util.Collection;
 import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -97,6 +100,16 @@ public class SeamlessConfigSessionHandler implements MinecraftSessionHandler {
         && player.getConnection().getType() == ConnectionTypes.VANILLA
         && player.getConnection().getActiveSessionHandler() instanceof ClientPlaySessionHandler
         && player.getRegistries() != null;
+  }
+
+  @Override
+  public void activated() {
+    // Servers only start handshakes with mods whose channels are registered.
+    final Set<ChannelIdentifier> channels = clientConfigHandler.getConfigChannels();
+    if (!channels.isEmpty()) {
+      final MinecraftConnection smc = serverConn.ensureConnected();
+      smc.write(PluginMessageUtil.constructChannelsPacket(smc.getProtocolVersion(), channels));
+    }
   }
 
   @Override
@@ -191,8 +204,8 @@ public class SeamlessConfigSessionHandler implements MinecraftSessionHandler {
   public boolean handle(PluginMessagePacket packet) {
     // A mod may have to answer this one in the CONFIG state, if the client has it. Otherwise, the
     // client can just as well receive the message in the PLAY state.
-    if (serverConn.getPlayer().getClientsideChannels().stream()
-        .anyMatch(channel -> channel.getId().equals(packet.getChannel()))) {
+    if (isRegistered(clientConfigHandler.getConfigChannels(), packet)
+        || isRegistered(serverConn.getPlayer().getClientsideChannels(), packet)) {
       return false;
     }
     hold(packet);
@@ -260,6 +273,11 @@ public class SeamlessConfigSessionHandler implements MinecraftSessionHandler {
     releaseHeldPackets();
     resultFuture.complete(ConnectionRequestResults.forDisconnect(
         ConnectionMessages.INTERNAL_SERVER_CONNECTION_ERROR, serverConn.getServer()));
+  }
+
+  private static boolean isRegistered(Collection<ChannelIdentifier> channels,
+      PluginMessagePacket packet) {
+    return channels.stream().anyMatch(channel -> channel.getId().equals(packet.getChannel()));
   }
 
   private static boolean isRegistryData(MinecraftPacket packet) {

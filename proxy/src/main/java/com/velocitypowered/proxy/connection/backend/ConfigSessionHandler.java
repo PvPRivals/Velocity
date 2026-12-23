@@ -270,6 +270,7 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
     //noinspection DataFlowIssue
     configHandler.handleBackendFinishUpdate(serverConn).thenRunAsync(() -> {
       player.setRegistries(registryRecorder == null ? null : registryRecorder.build());
+      registryRecorder = null; // this handler stays around for as long as the connection
       smc.write(FinishedUpdatePacket.INSTANCE);
       if (serverConn == player.getConnectedServer()) {
         smc.setActiveSessionHandler(StateRegistry.PLAY);

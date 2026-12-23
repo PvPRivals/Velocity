@@ -50,6 +50,8 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufHolder;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import net.kyori.adventure.key.Key;
@@ -76,6 +78,7 @@ public class ClientConfigSessionHandler implements MinecraftSessionHandler {
 
   private @Nullable KnownPacksPacket knownPacksAnswer;
   private boolean ignoreNextKnownPacksAnswer;
+  private final Set<ChannelIdentifier> configChannels = new HashSet<>();
 
   /**
    * Constructs a client config session handler.
@@ -91,6 +94,7 @@ public class ClientConfigSessionHandler implements MinecraftSessionHandler {
   @Override
   public void activated() {
     configSwitchFuture = new CompletableFuture<>();
+    configChannels.clear(); // mods register them again in every configuration phase
   }
 
   @Override
@@ -140,6 +144,9 @@ public class ClientConfigSessionHandler implements MinecraftSessionHandler {
 
   @Override
   public boolean handle(final PluginMessagePacket packet) {
+    if (server.getConfiguration().isSkipReconfiguration()) {
+      trackConfigChannels(packet);
+    }
     final VelocityServerConnection serverConn = player.getConnectionInFlight();
     if (PluginMessageUtil.isMcBrand(packet)) {
       final String brand = PluginMessageUtil.readBrandMessage(packet.content());
@@ -351,6 +358,26 @@ public class ClientConfigSessionHandler implements MinecraftSessionHandler {
       return configurationFuture;
     }
     return configurationFuture = server.getEventManager().fire(new PlayerConfigurationEvent(player, player.getConnectionInFlightOrConnectedServer()));
+  }
+
+  private void trackConfigChannels(PluginMessagePacket packet) {
+    if (PluginMessageUtil.isRegister(packet)) {
+      configChannels.addAll(PluginMessageUtil.getChannels(configChannels.size(), packet,
+          player.getProtocolVersion()));
+    } else if (PluginMessageUtil.isUnregister(packet)) {
+      PluginMessageUtil.getChannels(0, packet, player.getProtocolVersion())
+          .forEach(configChannels::remove);
+    }
+  }
+
+  /**
+   * Returns the channels the client registered while it was last configured, which its mods only
+   * receive messages on in the CONFIG state.
+   *
+   * @return the channels
+   */
+  public Set<ChannelIdentifier> getConfigChannels() {
+    return configChannels;
   }
 
   /**
